@@ -1,159 +1,48 @@
-# 🥔 PotatoScan — Potato Leaf Disease Detection
+# PotatoScan — Potato Leaf Disease Detection
 
-A deep learning pipeline to detect potato leaf diseases from images using PyTorch transfer learning, with a Streamlit web app for real-time diagnosis.
+## Overview
 
----
+Potato crops are vulnerable to foliar diseases—most notably **Early Blight** and **Late Blight**—which can significantly reduce tuber yield and quality if not identified early. Manual visual inspection across large fields is time-consuming and prone to misdiagnosis between visually similar leaf lesions.
 
-## Detected Diseases
-
-| Class | Disease | Pathogen | Severity |
-|---|---|---|---|
-| 🟡 | Early Blight | *Alternaria solani* | Moderate |
-| 🔴 | Late Blight | *Phytophthora infestans* | Critical |
-| 🌿 | Healthy | — | None |
+**PotatoScan** is an applied computer vision project that classifies potato leaf photographs into three categories (**Early Blight**, **Late Blight**, and **Healthy**) and provides visual interpretability through **Grad-CAM** attention maps.
 
 ---
 
-## Project Structure
+## Target Classes
 
-```
-potato_disease/
-├── app.py                  # Streamlit web app
-├── train.py                # Training script
-├── evaluate.py             # Evaluation + confusion matrix
-├── requirements.txt        # Python dependencies
-│
-├── models/
-│   ├── model.py            # EfficientNet / ResNet / MobileNet backbones
-│   ├── best_model.pth      # Saved after training
-│   └── training_history.csv
-│
-├── utils/
-│   ├── dataset.py          # Dataset, augmentation, DataLoaders
-│   └── predict.py          # Inference + Grad-CAM
-│
-└── data/
-    ├── train/
-    │   ├── Potato___Early_blight/
-    │   ├── Potato___Late_blight/
-    │   └── Potato___healthy/
-    └── val/
-        ├── Potato___Early_blight/
-        ├── Potato___Late_blight/
-        └── Potato___healthy/
-```
+| Class | Causal Pathogen | Characteristics |
+| --- | --- | --- |
+| **Early Blight** | *Alternaria solani* (fungus) | Dark brown concentric ring lesions on older leaves, often surrounded by a yellow chlorotic halo. |
+| **Late Blight** | *Phytophthora infestans* (oomycete) | Water-soaked pale-to-dark lesions capable of rapid tissue collapse under humid conditions. |
+| **Healthy** | None | Uniform green foliage without necrotic or blight lesions. |
 
 ---
 
-## Setup
+## Theoretical Methodology
 
-### 1. Clone / download this project
+### 1. Image Preprocessing & Data Augmentation
+Input images from the potato foliage subset of the **PlantVillage** dataset (1,721 training images and 431 validation images) are converted to RGB, resized to **224 × 224** pixels, and normalized using ImageNet channel means and standard deviations. During training, geometric and photometric augmentations (random resized cropping, horizontal/vertical flips, rotation, color jitter, Gaussian blur, noise, and coarse dropout) expose the classifier to varied leaf orientations and lighting conditions.
 
-```bash
-cd potato_disease
-```
+### 2. Transfer Learning with Convolutional Neural Networks
+Instead of training deep convolutional layers from scratch on a relatively small agricultural dataset, PotatoScan applies **transfer learning** from a pretrained **MobileNetV3-Large** convolutional backbone. Pretrained early and intermediate layers act as general edge, texture, and shape extractors, while a custom classification head (Dropout + Linear + ReLU + Dropout + Linear) maps extracted visual features to the three target classes.
 
-### 2. Create a virtual environment
+### 3. Handling Class Imbalance
+Because healthy leaf samples are underrepresented compared to blight samples (121 healthy vs. 800 Early Blight and 800 Late Blight training images), training uses **inverse-frequency class weights** inside Cross-Entropy Loss with label smoothing (`0.1`). This penalizes minority-class misclassifications proportionally higher and prevents the model from biasing toward majority classes.
 
-```bash
-python -m venv venv
-source venv/bin/activate      # Windows: venv\Scripts\activate
-```
-
-### 3. Install dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-### 4. Download the dataset
-
-Get the **PlantVillage Dataset** from Kaggle:
-👉 https://www.kaggle.com/datasets/emmarex/plantdisease
-
-Extract and organise it as shown in the folder structure above. Only the three potato classes are needed.
-
-**Tip:** Use an 80/20 train/val split.
+### 4. Visual Explainability via Grad-CAM
+To make predictions interpretable rather than opaque, **Gradient-weighted Class Activation Mapping (Grad-CAM)** captures forward feature activations and backward class gradients at the final convolutional layer. Global average pooling of the gradients weights each feature map to highlight the exact leaf regions (such as lesion borders) that drove the predicted class.
 
 ---
 
-## Training
+## Validation Performance
 
-```bash
-# Default: EfficientNet-B3, 30 epochs
-python train.py
-
-# Full options:
-python train.py \
-  --backbone efficientnet_b3 \   # or resnet50 / mobilenet_v3
-  --epochs 30 \
-  --batch_size 32 \
-  --lr 3e-4 \
-  --patience 7 \
-  --data_dir data
-
-# Fine-tune head only (faster, less data required):
-python train.py --freeze_backbone
-
-# Resume from checkpoint:
-python train.py --resume models/last_model.pth
-```
-
-Training saves:
-- `models/best_model.pth` — best validation accuracy checkpoint
-- `models/last_model.pth` — final epoch checkpoint
-- `models/training_history.csv` — loss/accuracy per epoch
+Evaluated on 431 held-out validation images:
+- **Overall Accuracy:** 99.30%
+- **Weighted F1-Score:** 0.9932
+- **Per-Class F1:** Early Blight `1.0000` · Late Blight `0.9924` · Healthy `0.9538`
 
 ---
 
-## Evaluation
+## Disclaimer
 
-```bash
-python evaluate.py --checkpoint models/best_model.pth
-```
-
-Prints precision, recall, F1 per class and saves `models/confusion_matrix.png`.
-
----
-
-## Streamlit App
-
-```bash
-streamlit run app.py
-```
-
-Open http://localhost:8501 in your browser.
-
-**App features:**
-- 🔍 **Diagnose** — Upload any leaf photo → instant prediction + confidence bar + disease info
-- 📊 **Dashboard** — Interactive training history charts (accuracy, loss, LR)
-- 🔬 **Grad-CAM** — Visual heatmap showing which leaf regions influenced the prediction
-- ℹ️ **About** — Architecture and usage details
-
----
-
-## Expected Performance (PlantVillage)
-
-| Backbone | Val Accuracy | Params |
-|---|---|---|
-| EfficientNet-B3 | ~98–99% | 12M |
-| ResNet-50 | ~97–98% | 25M |
-| MobileNetV3-Large | ~96–97% | 5M |
-
-Results may vary depending on dataset split and augmentation settings.
-
----
-
-## Tech Stack
-
-- **PyTorch** — model training and inference
-- **TorchVision** — pretrained backbones
-- **Albumentations** — image augmentation
-- **Streamlit** — web interface
-- **Plotly** — interactive charts
-- **OpenCV** — Grad-CAM overlay rendering
-- **scikit-learn** — evaluation metrics
-
----
-
-> Always verify AI diagnoses with a qualified agronomist before applying treatments.
+PotatoScan is an educational machine learning and computer vision project trained on controlled dataset imagery. Always verify automated predictions with a qualified agronomist before making crop treatment decisions.
