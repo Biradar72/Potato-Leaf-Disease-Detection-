@@ -141,6 +141,7 @@ def api_predict():
         "confidence": result["confidence"],
         "probabilities": result["probabilities"],
         "info": result["info"],
+        "ai_guidance": result["ai_guidance"],
         "original_image": pil_to_base64_png(original_resized),
         "gradcam_image": gradcam_data_url,
     })

@@ -137,6 +137,14 @@
     renderBulletList(document.getElementById("res-treatment"), info.treatment);
     renderBulletList(document.getElementById("res-prevention"), info.prevention);
 
+    const guidance = data.ai_guidance || {};
+    document.getElementById("ai-confidence-tier").textContent = guidance.confidence_tier || "";
+    document.getElementById("ai-guidance-summary").textContent = guidance.summary || "";
+    renderBulletList(
+      document.getElementById("res-natural"),
+      guidance.natural_precautions || info.natural_precautions || []
+    );
+
     if (data.gradcam_image && data.original_image) {
       document.getElementById("gradcam-orig").src = data.original_image;
       document.getElementById("gradcam-overlay").src = data.gradcam_image;

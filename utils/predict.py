@@ -39,6 +39,13 @@ DISEASE_INFO = {
             "Rotate crops — avoid planting potatoes in same field for 2+ years",
             "Apply preventive fungicide at first signs of disease pressure",
         ],
+        "natural_precautions": [
+            "Prune affected lower leaves early and dispose of them away from the field (do not compost)",
+            "Spread dry straw or organic mulch around plant bases to stop soil spores splashing onto leaves",
+            "Mist foliage in early morning or evening with cold-pressed neem oil or potassium/sodium bicarbonate solution",
+            "Use bio-control agents like Trichoderma viride or Bacillus subtilis to suppress fungal spread naturally",
+            "Water at the root zone in the morning only so leaves stay dry throughout the day",
+        ],
     },
     "Potato___Late_blight": {
         "display":     "Late Blight",
@@ -65,6 +72,13 @@ DISEASE_INFO = {
             "Ensure good field drainage to prevent waterlogging",
             "Scout fields regularly, especially during wet weather",
         ],
+        "natural_precautions": [
+            "Immediately remove and destroy heavily blighted leaves or plants away from healthy rows (never compost)",
+            "Avoid touching or pruning wet foliage; clean shears and hands between plants to stop spore transfer",
+            "Stop overhead watering and improve drainage and spacing so humidity drops around the canopy",
+            "Apply preventive botanical neem-garlic spray or organic-approved bio-fungicides on nearby healthy plants",
+            "If tubers are mature, clear infected tops before harvesting so spores do not wash onto potatoes",
+        ],
     },
     "Potato___healthy": {
         "display":     "Healthy Leaf",
@@ -80,8 +94,60 @@ DISEASE_INFO = {
             "Maintain balanced fertilisation and proper irrigation",
             "Keep records for field history and rotation planning",
         ],
+        "natural_precautions": [
+            "Keep watering at the soil level in the morning rather than wetting foliage",
+            "Maintain organic straw mulch to shield lower leaves from rain-splashed soil",
+            "Strengthen natural plant resilience with well-aged compost and balanced potassium nutrition",
+            "Inspect the undersides of lower leaves weekly after humid or rainy days",
+        ],
     },
 }
+
+
+def build_ai_guidance(pred_class: str, confidence: float, probs_map: dict) -> dict:
+    """Generate confidence-aware natural precaution guidance from prediction outputs."""
+    info = DISEASE_INFO[pred_class]
+    sorted_probs = sorted(probs_map.items(), key=lambda x: x[1], reverse=True)
+    second_label, second_prob = sorted_probs[1] if len(sorted_probs) > 1 else ("", 0.0)
+    margin = confidence - second_prob
+
+    if confidence >= 0.90 and margin >= 0.30:
+        tier = "High Confidence"
+        conf_note = f"Strong visual match ({confidence * 100:.1f}%) for {info['display']}."
+    elif confidence >= 0.70:
+        tier = "Moderate Confidence"
+        conf_note = (
+            f"Likely {info['display']} ({confidence * 100:.1f}%), with some visual overlap "
+            f"with {second_label} ({second_prob * 100:.1f}%)."
+        )
+    else:
+        tier = "Uncertain — Inspect Closely"
+        conf_note = (
+            f"Borderline prediction ({confidence * 100:.1f}% {info['display']} vs. "
+            f"{second_prob * 100:.1f}% {second_label}). Retake a clear close-up in even daylight."
+        )
+
+    if pred_class == "Potato___Late_blight":
+        summary = (
+            f"{conf_note} Late Blight spreads rapidly in cool, damp weather—act promptly with "
+            "natural isolation, dry-canopy airflow, and protective sanitation."
+        )
+    elif pred_class == "Potato___Early_blight":
+        summary = (
+            f"{conf_note} Focus on pruning affected lower foliage, mulching soil to block spore splash, "
+            "and applying organic neem or bio-control sprays."
+        )
+    else:
+        summary = (
+            f"{conf_note} Your leaf appears healthy—continue preventive natural care, morning root "
+            "watering, and weekly underside inspections."
+        )
+
+    return {
+        "confidence_tier": tier,
+        "summary": summary,
+        "natural_precautions": info["natural_precautions"],
+    }
 
 
 # ── Grad-CAM implementation ────────────────────────────────────────────────────
@@ -167,15 +233,17 @@ class Predictor:
         pred_class = CLASS_NAMES[pred_idx]
         confidence = float(probs[pred_idx])
 
+        probs_map = {
+            DISPLAY_NAMES[CLASS_NAMES[i]]: float(probs[i])
+            for i in range(NUM_CLASSES)
+        }
         return {
-            "class":       pred_class,
-            "display":     DISPLAY_NAMES[pred_class],
-            "confidence":  confidence,
-            "probabilities": {
-                DISPLAY_NAMES[CLASS_NAMES[i]]: float(probs[i])
-                for i in range(NUM_CLASSES)
-            },
-            "info": DISEASE_INFO[pred_class],
+            "class":         pred_class,
+            "display":       DISPLAY_NAMES[pred_class],
+            "confidence":    confidence,
+            "probabilities": probs_map,
+            "info":          DISEASE_INFO[pred_class],
+            "ai_guidance":   build_ai_guidance(pred_class, confidence, probs_map),
         }
 
     def get_gradcam(self, pil_image: Image.Image, class_idx: int = None) -> np.ndarray:
