@@ -1,0 +1,8 @@
+data/
+__pycache__/
+*.pyc
+potato_disease_model.keras
+models/last_model.pth
+{models,utils,data
+.DS_Store
+Thumbs.db

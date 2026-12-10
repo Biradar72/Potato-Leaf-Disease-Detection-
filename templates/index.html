@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PotatoScan — Potato Leaf Disease Detection</title>
+  <meta name="description" content="PotatoScan classifies potato leaf images into Early Blight, Late Blight, and Healthy with Grad-CAM attention maps.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#diagnose" class="brand">
+        <span class="brand-badge" aria-hidden="true">PS</span>
+        <div>
+          <span class="brand-name">PotatoScan</span>
+          <span class="brand-sub">Leaf Disease Classifier</span>
+        </div>
+      </a>
+    </div>
+  </header>
+
+  <main id="diagnose" class="container main-content">
+    <section aria-label="Potato leaf diagnosis">
+      <div class="hero-banner">
+        <div>
+          <p class="eyebrow">AI Leaf Diagnostics</p>
+          <h1>Potato Leaf Disease Detection</h1>
+          <p class="lead">
+            Upload a potato leaf photograph to classify <strong>Early Blight</strong>, <strong>Late Blight</strong>, or <strong>Healthy</strong> foliage with confidence scores and visual Grad-CAM attention heatmaps.
+          </p>
+        </div>
+        <div class="classes-legend">
+          <span class="legend-chip chip-amber">Early Blight</span>
+          <span class="legend-chip chip-red">Late Blight</span>
+          <span class="legend-chip chip-green">Healthy</span>
+        </div>
+      </div>
+
+      {% if not model_ready %}
+      <div class="alert alert-error">
+        No trained model checkpoint was found in <code>models/</code>. Run <code>python train.py --backbone mobilenet_v3</code> first.
+      </div>
+      {% endif %}
+
+      <div class="diagnose-grid">
+        <!-- Upload Card -->
+        <div class="card upload-card">
+          <h2>Upload Leaf Image</h2>
+          <form id="predict-form">
+            <label for="leaf-file" id="drop-zone" class="drop-zone">
+              <input type="file" id="leaf-file" name="file" accept=".jpg,.jpeg,.png,.webp,image/*" hidden>
+              <div id="drop-placeholder" class="drop-placeholder">
+                <svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="17 8 12 3 7 8"></polyline>
+                  <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+                <p><strong>Click to upload</strong> or drag and drop</p>
+                <span>JPG, PNG, or WEBP • max 10 MB</span>
+              </div>
+              <img id="preview-img" class="preview-img" alt="Uploaded potato leaf preview" hidden>
+            </label>
+
+            <div class="upload-options">
+              <label class="toggle-label">
+                <input type="checkbox" id="gradcam-toggle" checked>
+                <span>Generate Grad-CAM attention map</span>
+              </label>
+            </div>
+
+            <div class="upload-actions">
+              <button type="submit" id="analyze-btn" class="btn btn-primary" disabled>
+                Analyze Leaf
+              </button>
+              <button type="button" id="clear-btn" class="btn btn-outline" hidden>
+                Clear
+              </button>
+            </div>
+          </form>
+
+          <div id="predict-error" class="alert alert-error" hidden></div>
+        </div>
+
+        <!-- Results Card -->
+        <div class="card results-card">
+          <div id="results-empty" class="results-empty">
+            <p class="eyebrow">Awaiting Image</p>
+            <h3>Upload a leaf to inspect prediction</h3>
+            <p>
+              Best results come from clear, well-lit close-ups of a single potato leaf against a simple background.
+            </p>
+          </div>
+
+          <div id="results-loading" class="results-loading" hidden>
+            <div class="spinner" aria-hidden="true"></div>
+            <p>Running inference &amp; computing Grad-CAM...</p>
+          </div>
+
+          <div id="results-content" hidden>
+            <div class="result-header">
+              <div>
+                <span class="eyebrow">Predicted Class</span>
+                <h2 id="res-title" class="res-title"></h2>
+                <p id="res-pathogen" class="res-pathogen"></p>
+              </div>
+              <div class="result-badges">
+                <span id="res-confidence" class="badge badge-green"></span>
+                <span id="res-severity" class="badge"></span>
+                <span id="res-urgency" class="badge"></span>
+              </div>
+            </div>
+
+            <div class="probs-block">
+              <h3>Class Probabilities</h3>
+              <div id="res-probs" class="probs-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Detailed Guidance & Grad-CAM -->
+      <div id="details-section" class="details-section" hidden>
+        <div class="guidance-grid">
+          <article class="card info-panel">
+            <h3>Observed Symptoms</h3>
+            <ul id="res-symptoms" class="bullet-list"></ul>
+          </article>
+          <article class="card info-panel">
+            <h3>Treatment Guidance</h3>
+            <ul id="res-treatment" class="bullet-list"></ul>
+          </article>
+          <article class="card info-panel">
+            <h3>Prevention</h3>
+            <ul id="res-prevention" class="bullet-list"></ul>
+          </article>
+        </div>
+
+        <div id="gradcam-panel" class="card gradcam-panel" hidden>
+          <div class="gradcam-head">
+            <div>
+              <h3>Grad-CAM Visual Attention Map</h3>
+              <p>Highlights the regions of the 224&times;224 leaf image that contributed most to the prediction.</p>
+            </div>
+          </div>
+          <div class="gradcam-images">
+            <figure>
+              <img id="gradcam-orig" alt="Preprocessed 224 by 224 input leaf image">
+              <figcaption>Preprocessed Input (224&times;224)</figcaption>
+            </figure>
+            <figure>
+              <img id="gradcam-overlay" alt="Grad-CAM heatmap overlaid on leaf image">
+              <figcaption>Grad-CAM Attention Overlay</figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>PotatoScan &mdash; Always verify AI diagnoses with a qualified agronomist before applying treatments.</span>
+      <span>Built by Basavraj Biradar</span>
+    </div>
+  </footer>
+
+  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>
